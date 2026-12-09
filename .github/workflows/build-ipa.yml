@@ -11,6 +11,9 @@ on:
         description: Tag or branch to build
         required: true
         default: v1.3.1
+      version:
+        description: App version the build is based on, e.g. 1.8.1 (named in the file and shown by the app)
+        required: true
 
 permissions:
   contents: write
@@ -22,6 +25,7 @@ jobs:
     env:
       SOURCE_REF: ${{ inputs.ref }}
       SOURCE_REPO: ${{ inputs.repository }}
+      VERSION_INPUT: ${{ inputs.version }}
     steps:
       - name: Get the app source
         uses: actions/checkout@v4
@@ -30,16 +34,14 @@ jobs:
           ref: ${{ inputs.ref }}
           path: source
           lfs: true
-          fetch-depth: 0
 
-      # The newest upstream release in the source's history, e.g. 1.8.1. A fork
-      # may not carry upstream's tags, so fetch them from upstream.
-      - name: Find the app version
-        working-directory: source
+      # Given, not read from tags: a fork that merges upstream's dev branch
+      # doesn't hold upstream's release tags in its history.
+      - name: Check the app version
         run: |
-          git fetch -q --tags https://github.com/sleepypod/ios.git || true
-          version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
-          echo "APP_VERSION=${version#v}" >> "$GITHUB_ENV"
+          version="${VERSION_INPUT#v}"
+          printf '%s' "$version" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$' || { echo "version must look like 1.8.1, got '$VERSION_INPUT'"; exit 1; }
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
       # The app reports this version and build, so an installed copy can be told apart.
       - name: Build without signing
