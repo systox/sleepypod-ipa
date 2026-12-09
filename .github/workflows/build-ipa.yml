@@ -30,7 +30,18 @@ jobs:
           ref: ${{ inputs.ref }}
           path: source
           lfs: true
+          fetch-depth: 0
 
+      # The newest upstream release in the source's history, e.g. 1.8.1. A fork
+      # may not carry upstream's tags, so fetch them from upstream.
+      - name: Find the app version
+        working-directory: source
+        run: |
+          git fetch -q --tags https://github.com/sleepypod/ios.git || true
+          version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
+          echo "APP_VERSION=${version#v}" >> "$GITHUB_ENV"
+
+      # The app reports this version and build, so an installed copy can be told apart.
       - name: Build without signing
         working-directory: source
         run: >
@@ -42,6 +53,8 @@ jobs:
           -derivedDataPath "$RUNNER_TEMP/derived"
           CODE_SIGNING_ALLOWED=NO
           CODE_SIGNING_REQUIRED=NO
+          MARKETING_VERSION="$APP_VERSION"
+          CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
           -quiet
 
       - name: Package the IPA
@@ -49,7 +62,8 @@ jobs:
           app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Sleepypod.app"
           test -d "$app"
           safe_ref=$(printf '%s-%s' "${SOURCE_REPO%%/*}" "$SOURCE_REF" | tr '/' '-')
-          ipa="Sleepypod-$safe_ref-unsigned.ipa"
+          # Version and build first, so the file says which one it is.
+          ipa="Sleepypod-$APP_VERSION-build-$GITHUB_RUN_NUMBER-$safe_ref-unsigned.ipa"
           mkdir Payload
           cp -R "$app" Payload/
           zip -qry "$ipa" Payload
@@ -62,5 +76,5 @@ jobs:
         run: >
           gh release create "$SAFE_REF-build-$GITHUB_RUN_NUMBER" "$IPA"
           --repo "$GITHUB_REPOSITORY"
-          --title "Sleepypod $SOURCE_REPO $SOURCE_REF unsigned build $GITHUB_RUN_NUMBER"
+          --title "Sleepypod $APP_VERSION build $GITHUB_RUN_NUMBER ($SOURCE_REPO $SOURCE_REF, unsigned)"
           --notes "Unsigned build of https://github.com/$SOURCE_REPO at $SOURCE_REF. Source and AGPL-3.0 license are in that repository."
